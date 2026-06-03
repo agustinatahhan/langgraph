@@ -1,0 +1,335 @@
+# Requisitos extraídos del "Procedimiento de Compra Directa 2026".
+# Cada requisito es una fila de la tabla requisitos_normativa que se va a
+# cargar en la DB. Lo usa el validador de expedientes (Hito 3).
+#
+# Tipos:
+#   null                 → lo evalúa el LLM contra los chunks del expediente
+#   tiene_documento_tipo → existe un documento con ese acrónimo GEDO
+#   tiene_firma_de_rol   → algún documento está firmado por ese rol
+#   monto_menor_a        → el monto del expediente está dentro del tramo
+#                          y el firmante corresponde al Decreto 3007/2023
+#
+# Severidad: SIEMPRE "recomendacion". El sistema no emite veredictos —
+# solo asiste al funcionario humano que toma la decisión final.
+
+normativa_codigo: compra-directa-v1
+
+requisitos:
+
+  # ═══════════════════════════════════════════════════════════════════
+  # 1. INICIO DEL EXPEDIENTE
+  # ═══════════════════════════════════════════════════════════════════
+
+  - codigo: NOTA_JUSTIFICATIVA_PRESENTE
+    descripcion: >
+      El expediente incorpora una nota de solicitud justificativa del pedido,
+      ya sea como Nota No Comunicable (acrónimo NONC) o como nota recibida
+      por CCOO desde otra área.
+    tipo: tiene_documento_tipo
+    parametros:
+      tipo_documento: NONC
+      alternativos: [CCOO]
+    orden: 1
+    severidad: recomendacion
+    activo: true
+
+  # ═══════════════════════════════════════════════════════════════════
+  # 2. PRESUPUESTOS Y RUPSE DEL PROVEEDOR
+  # ═══════════════════════════════════════════════════════════════════
+
+  - codigo: COTIZACIONES_PRESENTES
+    descripcion: >
+      El expediente contiene al menos una Cotización/Presupuesto (acrónimo
+      COPRE) firmada digitalmente por habilitado, administrativo auxiliar
+      o Director del área.
+    tipo: tiene_documento_tipo
+    parametros:
+      tipo_documento: COPRE
+    orden: 2
+    severidad: recomendacion
+    activo: true
+
+  - codigo: RUPSE_ACOMPANIA_COTIZACION
+    descripcion: >
+      Cada COPRE está acompañado por el RUPSE vigente del proveedor
+      correspondiente. Si hay varias cotizaciones, debe haber un RUPSE
+      por cada proveedor.
+    tipo: null
+    parametros: {}
+    orden: 3
+    severidad: recomendacion
+    activo: true
+
+  - codigo: RUPSE_UNIFICADO_EN_UN_ARCHIVO
+    descripcion: >
+      El RUPSE del proveedor está incorporado como un único archivo PDF
+      con todas sus hojas unificadas, no fragmentado en "RUPSE hoja 1",
+      "RUPSE hoja 2", etc.
+    tipo: null
+    parametros: {}
+    orden: 4
+    severidad: recomendacion
+    activo: true
+
+  # ═══════════════════════════════════════════════════════════════════
+  # 3. FORMULARIO F1 (autorización)
+  # ═══════════════════════════════════════════════════════════════════
+
+  - codigo: F1_PRESENTE
+    descripcion: >
+      El expediente contiene un Formulario F1 firmado, salvo que sea un
+      Hecho Consumado (en cuyo caso aplica HECHOS_CONSUMADOS_*).
+    tipo: tiene_documento_tipo
+    parametros:
+      tipo_documento: F1
+    orden: 5
+    severidad: recomendacion
+    activo: true
+
+  - codigo: F1_ARCHIVOS_DE_TRABAJO_ADJUNTOS
+    descripcion: >
+      Al F1 se le adjuntaron como archivos de trabajo la nota justificativa
+      (NONC) y los presupuestos con RUPSE vigente. Sin esto, el funcionario
+      autorizante solo ve el F1 y no puede comprender el alcance de la compra.
+    tipo: null
+    parametros: {}
+    orden: 6
+    severidad: recomendacion
+    activo: true
+
+  - codigo: F1_TIPO_CONTRATACION_DIRECTA
+    descripcion: >
+      En el F1, el campo "Tipo de Contratación" está seleccionado como
+      "Contratación Directa".
+    tipo: null
+    parametros: {}
+    orden: 7
+    severidad: recomendacion
+    activo: true
+
+  - codigo: F1_GOBERNADOR_NO_MARCADO
+    descripcion: >
+      En el F1, el casillero "Requiere firma del Sr Gobernador" NO está
+      marcado, dado que se trata de Contratación Directa común.
+    tipo: null
+    parametros: {}
+    orden: 8
+    severidad: recomendacion
+    activo: true
+
+  - codigo: F1_PARTIDAS_SUMAN_COSTO_TOTAL
+    descripcion: >
+      En el F1, la sumatoria de todas las partidas presupuestarias coincide
+      con el valor consignado en "Costo estimado total".
+    tipo: null
+    parametros: {}
+    orden: 9
+    severidad: recomendacion
+    activo: true
+
+  - codigo: F1_SUBTOTALES_SUMAN_TOTAL
+    descripcion: >
+      En el F1, la suma de los subtotales de cada renglón (Cantidad × Costo
+      unitario) coincide con "Costo estimado total".
+    tipo: null
+    parametros: {}
+    orden: 10
+    severidad: recomendacion
+    activo: true
+
+  # ═══════════════════════════════════════════════════════════════════
+  # 4. AUTORIZACIÓN SEGÚN MONTO (Decreto 3007/2023)
+  # ═══════════════════════════════════════════════════════════════════
+
+  - codigo: F1_AUTORIZANTE_SEGUN_MONTO
+    descripcion: >
+      El "Apellido y Nombre del que autoriza" en el F1 corresponde al
+      funcionario que el Decreto 3007/2023 indica según el monto total.
+    tipo: monto_menor_a
+    parametros:
+      tramos:
+        - max: 50000
+          rol_firmante: [director_organismo]
+        - max: 250000
+          rol_firmante:
+            - secretario_coordinacion_economica
+            - secretario_dd_hh
+            - subsecretario_justicia
+        - max: 800000
+          rol_firmante: [ministra_justicia_dd_hh]
+    orden: 11
+    severidad: recomendacion
+    activo: true
+
+  - codigo: F1_REVISOR_SEGUN_MONTO_Y_AREA
+    descripcion: >
+      El revisor del F1 corresponde según monto y dependencia
+      (Sec. Coord. Económica para 250k-800k; Director General de
+      Administración o Director de Despacho para 50k-250k del Mrio.
+      de Justicia; Director Gral. de Administración del Mrio. de Justicia
+      en mantenimiento de vehículos).
+    tipo: null
+    parametros: {}
+    orden: 12
+    severidad: recomendacion
+    activo: true
+
+  # ═══════════════════════════════════════════════════════════════════
+  # 5. AFECTACIÓN PREVENTIVA
+  # ═══════════════════════════════════════════════════════════════════
+
+  - codigo: AFECTACION_PREVENTIVA_REMITIDA
+    descripcion: >
+      Una vez firmado el F1, el expediente fue remitido a la Delegación
+      Contable correspondiente (CGP#MEC – DCMJ o DCMJ2), al buzón grupal
+      del área (no a un usuario en particular).
+    tipo: null
+    parametros: {}
+    orden: 13
+    severidad: recomendacion
+    activo: true
+
+  # ═══════════════════════════════════════════════════════════════════
+  # 6. DOCUMENTACIÓN DEL PROVEEDOR
+  # ═══════════════════════════════════════════════════════════════════
+
+  - codigo: RECEPCION_PRESENTE
+    descripcion: >
+      El expediente contiene un comprobante de recepción del bien o
+      servicio: Remito (REMIT), Parte de Recepción Importado (PRI),
+      Parte de Recepción de libre redacción (PR) o con Firma Conjunta (PRFC).
+    tipo: tiene_documento_tipo
+    parametros:
+      tipo_documento: REMIT
+      alternativos: [PRI, PR, PRFC]
+    orden: 14
+    severidad: recomendacion
+    activo: true
+
+  - codigo: FACTURA_PRESENTE
+    descripcion: >
+      El expediente contiene la Factura (acrónimo FACTU), de firma conjunta,
+      firmada digitalmente por el Solicitante y la Autoridad Competente del F1.
+    tipo: tiene_documento_tipo
+    parametros:
+      tipo_documento: FACTU
+    orden: 15
+    severidad: recomendacion
+    activo: true
+
+  - codigo: VERIFICACION_ARCA_PRESENTE
+    descripcion: >
+      Está incorporado el INARC (Informe ARCA) con la verificación de
+      CAE/CAI descargado de la página de ARCA.
+    tipo: tiene_documento_tipo
+    parametros:
+      tipo_documento: INARC
+    orden: 16
+    severidad: recomendacion
+    activo: true
+
+  - codigo: CONSTANCIA_AFIP_PRESENTE
+    descripcion: >
+      Está incorporada la constancia de inscripción AFIP del proveedor.
+    tipo: null
+    parametros: {}
+    orden: 17
+    severidad: recomendacion
+    activo: true
+
+  - codigo: CONDUCTA_FISCAL_PRESENTE
+    descripcion: >
+      Está incorporada la Conducta Fiscal (CF) firmada, con timbrado según
+      Ley 7285 y vigente a la fecha de facturación.
+    tipo: tiene_documento_tipo
+    parametros:
+      tipo_documento: CF
+    orden: 18
+    severidad: recomendacion
+    activo: true
+
+  - codigo: RUPSE_DOC_PROVEEDOR_PRESENTE
+    descripcion: >
+      Está incorporado el documento RUPSE del proveedor firmado por
+      habilitado, encargado de compras o autoridad competente.
+    tipo: tiene_documento_tipo
+    parametros:
+      tipo_documento: RUPSE
+    orden: 19
+    severidad: recomendacion
+    activo: true
+
+  - codigo: BIENES_CAPITAL_PLANILLA_ABC
+    descripcion: >
+      Si la compra es de bienes de capital, se anexa la planilla "Alta de
+      Bienes de Capital" (acrónimo ABC) con firmantes: agente depositario,
+      Director del Organismo y encargado de Bienes Patrimoniales de
+      Contaduría de la Provincia.
+    tipo: null
+    parametros: {}
+    orden: 20
+    severidad: recomendacion
+    activo: true
+
+  - codigo: AUTOMOTORES_PLANILLA_CGVA
+    descripcion: >
+      Si la compra es de mantenimiento de vehículos, se anexa la planilla
+      "Control de Gastos Vehículos Automotores" (acrónimo CGVA).
+    tipo: null
+    parametros: {}
+    orden: 21
+    severidad: recomendacion
+    activo: true
+
+  # ═══════════════════════════════════════════════════════════════════
+  # 7. ACTO ADMINISTRATIVO APROBATORIO
+  # ═══════════════════════════════════════════════════════════════════
+
+  - codigo: ACTO_ADMINISTRATIVO_FIRMANTE_SEGUN_MONTO
+    descripcion: >
+      El acto administrativo aprobatorio fue firmado por el funcionario
+      que corresponde al monto según Decreto 3007/2023 (mismo tramo que
+      F1_AUTORIZANTE_SEGUN_MONTO).
+    tipo: monto_menor_a
+    parametros:
+      tramos:
+        - max: 50000
+          rol_firmante: [director_organismo]
+        - max: 250000
+          rol_firmante:
+            - secretario_coordinacion_economica
+            - secretario_dd_hh
+            - subsecretario_justicia
+        - max: 800000
+          rol_firmante: [ministra_justicia_dd_hh]
+    orden: 22
+    severidad: recomendacion
+    activo: true
+
+  # ═══════════════════════════════════════════════════════════════════
+  # 8. CASOS ESPECIALES
+  # ═══════════════════════════════════════════════════════════════════
+
+  - codigo: HECHOS_CONSUMADOS_INFORME_JUSTIFICATIVO
+    descripcion: >
+      Si el expediente es un Hecho Consumado (compra sin autorización
+      previa del F1), incluye un informe justificativo que expone las
+      razones del incumplimiento e identifica a los empleados/funcionarios
+      intervinientes (cumplimiento ACDA-2025-9-E-GDESDE-TDEC).
+    tipo: null
+    parametros: {}
+    orden: 23
+    severidad: recomendacion
+    activo: true
+
+  - codigo: EJERCICIO_VENCIDO_INFORMES_DCTO_133_2009
+    descripcion: >
+      Si el expediente corresponde a erogaciones no comprometidas al cierre
+      del ejercicio contable anterior, incluye los informes previstos por
+      Decreto 133/2009 y el acto administrativo del titular del organismo,
+      con homologación si corresponde según Decreto 3007/2023.
+    tipo: null
+    parametros: {}
+    orden: 24
+    severidad: recomendacion
+    activo: true
