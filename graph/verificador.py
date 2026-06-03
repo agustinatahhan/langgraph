@@ -4,7 +4,7 @@ from tools.gde_tools import consultar_expediente, obtener_documentos
 from utils.clasificador import clasificar_lista, buscar_por_subtipo
 from utils.yaml_loader import cargar_requisitos, filtrar_por_tipo
 from config.settings import MODEL_PROVIDER, MODEL_NAME
-
+from utils.tramite import analizar_tramite
 
 # ============ MODELO ============
 
@@ -223,62 +223,95 @@ def nodo_verificar_montos(estado: EstadoVerificacion) -> dict:
 
 
 # ============ NODO 6 — Generar informe ============
-
 def nodo_generar_informe(estado: EstadoVerificacion) -> dict:
     """
-    Arma el informe final con todos los resultados.
+    Genera el informe final en formato Opción B.
     """
     print(f"\n📝 Generando informe...")
 
     info = estado.get("info_expediente", {})
     resultados = estado.get("resultados", [])
 
-    cumplidos = [r for r in resultados if r.get("cumple") is True]
-    no_cumplidos = [r for r in resultados if r.get("cumple") is False]
-    pendientes = [r for r in resultados if r.get("cumple") is None]
+    analisis = analizar_tramite(resultados)
 
     lineas = []
     lineas.append("=" * 55)
-    lineas.append("📄 INFORME DE VERIFICACIÓN DE EXPEDIENTE")
+    lineas.append("📄 VERIFICACIÓN DE EXPEDIENTE")
     lineas.append("=" * 55)
     lineas.append(f"Expediente : {estado['nro_expediente']}")
 
     if info:
         lineas.append(f"Descripción: {info.get('descripcion', 'N/A')}")
-        lineas.append(f"Estado     : {info.get('estado', 'N/A')}")
+        lineas.append(f"Estado GDE : {info.get('estado', 'N/A')}")
         lineas.append(f"Creación   : {info.get('fecha_Creacion', 'N/A')}")
 
-    lineas.append(f"\nTotal requisitos: {len(resultados)}")
-    lineas.append(f"✅ Cumplidos    : {len(cumplidos)}")
-    lineas.append(f"⚠️  No cumplidos : {len(no_cumplidos)}")
-    lineas.append(f"⏳ Pendientes   : {len(pendientes)}")
+    # ── Hecho Consumado ──
+    if analisis["hecho_consumado"]:
+        lineas.append("")
+        lineas.append("⚠️  HECHO CONSUMADO")
+        lineas.append("   Esta compra fue realizada sin autorización previa.")
+        lineas.append("   Se incorporó informe justificativo.")
 
-    if no_cumplidos:
-        lineas.append("\n─── REQUISITOS NO CUMPLIDOS ───")
-        for r in no_cumplidos:
-            lineas.append(f"\n  {r['codigo']}")
-            lineas.append(f"  {r['observacion']}")
+    # ── Trámite completado ──
+    if analisis["todos_completados"]:
+        lineas.append("")
+        lineas.append("🎉 TRÁMITE COMPLETADO")
+        lineas.append("   Todos los requisitos están cumplidos.")
 
-    if pendientes:
-        lineas.append("\n─── PENDIENTES DE VERIFICACIÓN ───")
-        for r in pendientes:
-            lineas.append(f"\n  {r['codigo']}")
-            lineas.append(f"  {r['observacion']}")
+    else:
+        # ── Pasos completados ──
+        if analisis["completados"]:
+            lineas.append("")
+            lineas.append("✅ COMPLETADO")
+            for paso in analisis["completados"]:
+                lineas.append(f"   {paso}")
 
-    if cumplidos:
-        lineas.append("\n─── REQUISITOS CUMPLIDOS ───")
-        for r in cumplidos:
-            lineas.append(f"  ✅ {r['codigo']}: {r['observacion']}")
+        # ── En curso ──
+        if analisis["en_curso"]:
+            lineas.append("")
+            lineas.append("📍 EN ESTE MOMENTO")
+            lineas.append(f"   {analisis['en_curso']['nombre']}")
+            for obs in analisis["en_curso"].get("faltantes", []):
+                lineas.append(f"   {obs}")
 
-    lineas.append("\n" + "=" * 55)
-    lineas.append("⚠️  Este informe es orientativo.")
+        # ── Falta ──
+        if analisis["falta"]:
+            lineas.append("")
+            lineas.append("⏳ FALTA PARA COMPLETAR")
+            paso_actual = None
+            for item in analisis["falta"]:
+                if item["paso"] != paso_actual:
+                    paso_actual = item["paso"]
+                    lineas.append(f"   {paso_actual}:")
+                lineas.append(f"     {item['observacion']}")
+
+    # ── Requiere atención ──
+    if analisis["requiere_atencion"]:
+        lineas.append("")
+        lineas.append("⚠️  REQUIERE ATENCIÓN")
+        for r in analisis["requiere_atencion"]:
+            lineas.append(f"   {r['observacion']}")
+
+    # ── Recordatorio F1 ──
+    if analisis.get("recordatorio_f1"):
+        lineas.append("")
+        lineas.append("📎 RECORDATORIO SOBRE EL F1")
+        lineas.append("   El F1 fue incorporado correctamente.")
+        lineas.append("   Si adjuntaste archivos dentro del F1,")
+        lineas.append("   recordá que no son visibles para los demás")
+        lineas.append("   participantes del trámite.")
+        lineas.append("   Se recomienda incorporarlos también como")
+        lineas.append("   documentos separados en el expediente.")
+
+    lineas.append("")
+    lineas.append("─" * 55)
+    lineas.append("Este informe es orientativo.")
     lineas.append("La decisión final corresponde al funcionario competente.")
     lineas.append("=" * 55)
 
     informe = "\n".join(lineas)
     return {"informe": informe}
-
-
+  
 # ============ GRAFO ============
 
 def construir_verificador():
